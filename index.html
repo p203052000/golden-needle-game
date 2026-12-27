@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>金針迷城 · 萬針建築尋金挑戰</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Fullscreen 3D WebGL2 Canvas -->
+  <canvas id="glCanvas"></canvas>
+
+  <!-- Subtle Click / Tap Ripple Overlay -->
+  <div id="clickRipple" class="click-ripple"></div>
+
+  <!-- Clean Minimal Top HUD -->
+  <header class="hud-top">
+    <button id="btnOpenStages" class="btn-glass btn-primary-outline" title="切換關卡或建築">
+      <span class="btn-icon" id="hudBuildingIcon">🗼</span>
+      <div class="stage-label">
+        <span class="stage-title" id="hudStageTitle">關卡 1 · 銀塔啟程</span>
+        <span class="stage-meta" id="hudStageMeta">台北針塔 · 入門</span>
+      </div>
+      <span class="chevron">▾</span>
+    </button>
+
+    <div class="hud-stats">
+      <div class="stat-pill stat-needles">
+        <span class="stat-value gold-text mono" id="hudNeedleCount">16,000 隻</span>
+      </div>
+      <div class="stat-pill">
+        <span class="stat-value mono" id="hudTimer">00:00</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hint Banner -->
+  <div id="hintBanner" class="hint-banner hidden">
+    <span class="hint-badge">🧭 線索</span>
+    <span id="hintText" class="hint-text"></span>
+  </div>
+
+  <!-- Right-Side One-Hand Zoom & Reset Controls (Great for Mobile & Trackpad!) -->
+  <aside class="side-zoom-bar" aria-label="縮放與視角控制">
+    <button id="btnZoomIn" class="side-btn" title="放大（可長按）">＋</button>
+    <button id="btnZoomOut" class="side-btn" title="縮小（可長按）">－</button>
+    <button id="btnResetCam" class="side-btn side-btn-reset" title="回到全景">↺</button>
+  </aside>
+
+  <!-- Thermal Hot/Cold Probe Toast -->
+  <div id="probeToast" class="probe-toast hidden">
+    <div class="probe-header">
+      <span id="probeMaterial" class="probe-material">精鋼針</span>
+      <span id="probeTempBadge" class="probe-temp-badge">溫熱</span>
+    </div>
+    <div class="probe-bar-track">
+      <div id="probeBarFill" class="probe-bar-fill"></div>
+    </div>
+    <div id="probeSubtext" class="probe-subtext">距離金針約 12.4m</div>
+  </div>
+
+  <!-- Unified Popover Panel (Slice OR More Options) -->
+  <div id="toolPopover" class="tool-popover hidden">
+    <!-- Slice Panel -->
+    <div id="popoverSlice" class="popover-section hidden">
+      <div class="popover-title-row">
+        <span>🔪 切開建築看內部</span>
+        <button id="btnResetSlice" class="btn-mini">復原完整</button>
+      </div>
+      <div class="slider-row">
+        <label for="sliderSliceY">由上往下切開</label>
+        <span id="valSliceY" class="mono">100%</span>
+      </div>
+      <input type="range" id="sliderSliceY" min="8" max="100" value="100" />
+      <div class="slider-row">
+        <label for="sliderSliceAngle">切開外牆透視</label>
+        <span id="valSliceAngle" class="mono">0°</span>
+      </div>
+      <input type="range" id="sliderSliceAngle" min="0" max="270" value="0" />
+    </div>
+
+    <!-- More Options Panel -->
+    <div id="popoverMore" class="popover-section hidden">
+      <div class="popover-title-row">
+        <span>⚙️ 更多工具與設定</span>
+      </div>
+
+      <div class="more-light-box">
+        <div class="slider-row" style="margin-top:0">
+          <label for="sliderLightAngle">💡 光線角度（幫找金光）</label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="chkAutoLight" />
+            <span>自動掃光</span>
+          </label>
+        </div>
+        <div class="light-slider-wrap">
+          <input type="range" id="sliderLightAngle" min="0" max="360" value="41" />
+          <span id="valLightAngle" class="mono light-deg">41°</span>
+        </div>
+      </div>
+
+      <div class="more-actions-grid">
+        <button id="btnNewSeed" class="more-btn">🎲 換位置重藏</button>
+        <button id="btnSound" class="more-btn">🔊 音效：開</button>
+        <button id="btnQuality" class="more-btn">✨ 畫質：高</button>
+        <button id="btnHelp" class="more-btn">❓ 玩法說明</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Simple 3-Button Bottom Dock -->
+  <nav class="hud-bottom">
+    <button id="btnHint" class="dock-btn dock-btn-gold">
+      <span class="dock-ico">📡</span>
+      <span class="dock-txt">提示 <em id="hudHintsLeft">(3)</em></span>
+    </button>
+    <button id="btnSlice" class="dock-btn">
+      <span class="dock-ico">🔪</span>
+      <span class="dock-txt">切開內部</span>
+    </button>
+    <button id="btnMore" class="dock-btn">
+      <span class="dock-ico">⚙️</span>
+      <span class="dock-txt">更多</span>
+    </button>
+  </nav>
+
+  <!-- Brief Gentle Gesture Tip (auto-hides on first interaction) -->
+  <div id="gestureTip" class="gesture-tip">
+    滑動旋轉 · 雙指縮放（或點右側 ＋／－）· 點一下找金針 · 連點兩下放大
+  </div>
+
+  <!-- Stage Select & Custom Architecture Modal -->
+  <div id="stageModal" class="modal-backdrop">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h1 class="brand-title">✦ 金針迷城 <span class="brand-sub">GOLDEN NEEDLE</span></h1>
+          <p class="brand-desc">在數萬隻金屬針構築的建築裡，找出唯一一根 24K 金色針。</p>
+        </div>
+        <button id="btnCloseStageModal" class="btn-close" title="關閉">✕</button>
+      </div>
+
+      <div class="modal-tabs">
+        <button class="tab-btn active" data-tab="campaign">🏆 精選關卡 (8 關)</button>
+        <button class="tab-btn" data-tab="custom">🛠️ 自由訂製</button>
+      </div>
+
+      <!-- Tab 1: Campaign -->
+      <div id="tabCampaign" class="tab-content active">
+        <div id="campaignGrid" class="campaign-grid"></div>
+      </div>
+
+      <!-- Tab 2: Custom Mode -->
+      <div id="tabCustom" class="tab-content">
+        <div class="custom-section">
+          <h3 class="section-label">1. 選擇建築造型</h3>
+          <div id="buildingPicker" class="building-grid"></div>
+        </div>
+
+        <div class="custom-section">
+          <h3 class="section-label">2. 選擇難度</h3>
+          <div id="difficultyPicker" class="difficulty-grid"></div>
+        </div>
+
+        <div class="custom-section custom-row">
+          <div class="custom-control">
+            <div class="slider-row">
+              <label for="sliderCustomCount">3. 針體數量</label>
+              <span id="valCustomCount" class="gold-text mono">30,000 隻針</span>
+            </div>
+            <input type="range" id="sliderCustomCount" min="12000" max="80000" step="2000" value="30000" />
+          </div>
+          <div class="custom-control custom-seed-box">
+            <label for="inputCustomSeed">種子碼（可留空隨機）</label>
+            <div class="seed-input-row">
+              <input type="text" id="inputCustomSeed" placeholder="留空自動隨機" />
+              <button id="btnLaunchCustom" class="btn-gold">開始尋針 ✦</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Victory Modal -->
+  <div id="victoryModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-compact victory-card">
+      <div class="victory-glow"></div>
+      <div class="victory-eyebrow">✦ 尋獲 24K 金色針 ✦</div>
+      <h2 id="victoryTitle" class="victory-title">關卡完成！</h2>
+      <div id="victoryStars" class="victory-stars">★★★</div>
+      <p id="victoryRegion" class="victory-region">發現位置：高層斗節</p>
+
+      <div class="victory-stats">
+        <div class="v-stat">
+          <span class="v-label">耗時</span>
+          <span id="vTime" class="v-val mono">00:42</span>
+        </div>
+        <div class="v-stat">
+          <span class="v-label">點擊次數</span>
+          <span id="vClicks" class="v-val mono">4</span>
+        </div>
+        <div class="v-stat">
+          <span class="v-label">針海總數</span>
+          <span id="vCount" class="v-val mono">30,420</span>
+        </div>
+      </div>
+
+      <div class="victory-actions">
+        <button id="btnNextStage" class="btn-gold">前往下一關 ➔</button>
+        <button id="btnReplaySame" class="btn-glass">換位置再玩</button>
+        <button id="btnInspectVictory" class="btn-glass">近看金針</button>
+        <button id="btnVictoryMenu" class="btn-glass">換座建築</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Simple Help Modal -->
+  <div id="helpModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2>🧭 玩法說明（超簡單！）</h2>
+        <button id="btnCloseHelp" class="btn-close">✕</button>
+      </div>
+      <div class="help-body">
+        <div class="help-item">
+          <b>👆 基本操作（手機 & 電腦都適用）</b>
+          <ul>
+            <li><b>滑動／左鍵拖曳</b>：旋轉建築</li>
+            <li><b>雙指開合／滾輪／右側 ＋－</b>：放大縮小</li>
+            <li><b>雙指拖曳／右鍵拖曳</b>：移動畫面</li>
+            <li><b>點一下</b>：探測該針（會提示冷暖距離，點到金針即過關！）</li>
+            <li><b>連點兩下</b>：鏡頭平滑飛近放大看該位置</li>
+          </ul>
+        </div>
+        <div class="help-item">
+          <b>🛠️ 三個按鈕輕鬆破關</b>
+          <ul>
+            <li><b>📡 提示</b>：發出金色聲納並告訴你金針在哪個區域。</li>
+            <li><b>🔪 切開內部</b>：拉滑桿削開建築外牆，找藏在深處的金針。</li>
+            <li><b>⚙️ 更多</b>：開啟「自動掃光」更容易發現 24K 金色反光！</li>
+          </ul>
+        </div>
+      </div>
+      <div class="help-footer">
+        <button id="btnGotIt" class="btn-gold">開始尋針 ✦</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Indicator -->
+  <div id="loadingOverlay" class="loading-overlay hidden">
+    <div class="spinner"></div>
+    <div id="loadingText" class="loading-text">正在構築萬針建築…</div>
+  </div>
+
+  <script src="./js/math.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/buildings.js"></script>
+  <script src="./js/renderer.js"></script>
+  <script src="./js/game.js"></script>
+</body>
+</html>
